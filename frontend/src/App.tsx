@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api } from "./api";
+import { api, getStoredAdminToken, setStoredAdminToken } from "./api";
 import { KlineChart } from "./components/KlineChart";
 import type {
   BriefingSummaryItem,
@@ -37,6 +37,8 @@ const SETUP_LABELS: Record<TrendSetupKind, string> = {
 export function App() {
   const [sessions, setSessions] = useState<string[]>([]);
   const [dataStatus, setDataStatus] = useState<DataStatus | null>(null);
+  const [readOnlyProtected, setReadOnlyProtected] = useState<boolean>(false);
+  const [adminUnlocked, setAdminUnlocked] = useState<boolean>(() => Boolean(getStoredAdminToken()));
   const [briefingsList, setBriefingsList] = useState<BriefingSummaryItem[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>("");
   const [briefing, setBriefing] = useState<DailyBriefing | null>(null);
@@ -50,18 +52,26 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  const canWrite = !readOnlyProtected || adminUnlocked;
+
   const loadMeta = async () => {
-    const [sessRes, listRes, statusRes] = await Promise.all([
+    const [sessRes, listRes, statusRes, authRes] = await Promise.all([
       api.listSessions(),
       api.listBriefings(),
       api.getDataStatus().catch(() => null),
+      api.getAuthMode().catch(() => ({ read_only_protected: false })),
     ]);
     setSessions(sessRes.sessions);
     setBriefingsList(listRes.briefings);
+    setReadOnlyProtected(authRes.read_only_protected);
     if (statusRes) {
       setDataStatus(statusRes);
     }
-    return { sessions: sessRes.sessions, briefings: listRes.briefings };
+    return {
+      sessions: sessRes.sessions,
+      briefings: listRes.briefings,
+      readOnlyProtected: authRes.read_only_protected,
+    };
   };
 
   const loadBriefingForDate = async (tradeDate: string) => {
@@ -94,7 +104,8 @@ export function App() {
       setBusy(true);
       try {
         const meta = await loadMeta();
-        if (meta.briefings.length === 0 && meta.sessions.length > 0) {
+        const writable = !meta.readOnlyProtected || Boolean(getStoredAdminToken());
+        if (meta.briefings.length === 0 && meta.sessions.length > 0 && writable) {
           const latestDate = meta.sessions[meta.sessions.length - 1];
           setSelectedDate(latestDate);
           await api.runSession(latestDate);
@@ -150,6 +161,21 @@ export function App() {
   const handleSelectDate = async (d: string) => {
     setSelectedDate(d);
     await loadBriefingForDate(d);
+  };
+
+  const handleAdminToggle = () => {
+    if (adminUnlocked) {
+      setStoredAdminToken("");
+      setAdminUnlocked(false);
+      setToast("已切换回公开只读模式");
+      return;
+    }
+    const token = window.prompt("输入管理员口令（TREND_DESK_ADMIN_TOKEN）以解锁重算与写手记：");
+    if (token && token.trim()) {
+      setStoredAdminToken(token.trim());
+      setAdminUnlocked(true);
+      setToast("管理员模式已解锁");
+    }
   };
 
   const handleCheckUpdate = async () => {
@@ -251,15 +277,24 @@ export function App() {
               {dataStatus.message}
             </span>
           )}
-          <button className="btn-secondary" disabled={busy} onClick={handleCheckUpdate}>
-            检查更新
-          </button>
-          <button className="btn-secondary" disabled={busy} onClick={handleRunSession}>
-            重算当日 ({selectedDate || "--"})
-          </button>
-          <button className="btn-primary" disabled={busy} onClick={handleRunAll}>
-            {busy ? "计算中..." : "全周期推演"}
-          </button>
+          {canWrite && (
+            <>
+              <button className="btn-secondary" disabled={busy} onClick={handleCheckUpdate}>
+                检查更新
+              </button>
+              <button className="btn-secondary" disabled={busy} onClick={handleRunSession}>
+                重算当日 ({selectedDate || "--"})
+              </button>
+              <button className="btn-primary" disabled={busy} onClick={handleRunAll}>
+                {busy ? "计算中..." : "全周期推演"}
+              </button>
+            </>
+          )}
+          {readOnlyProtected && (
+            <button className="btn-secondary" onClick={handleAdminToggle}>
+              {adminUnlocked ? "锁定只读" : "管理员"}
+            </button>
+          )}
         </div>
       </header>
 
@@ -406,15 +441,18 @@ export function App() {
               <textarea
                 rows={3}
                 value={marketNoteDraft}
+                readOnly={!canWrite}
                 onChange={(e) => setMarketNoteDraft(e.target.value)}
-                placeholder="记录你对今日盘面节奏、主线切换或情绪拐点的复盘判断..."
+                placeholder={canWrite ? "记录你对今日盘面节奏、主线切换或情绪拐点的复盘判断..." : "暂无当日复盘手记"}
               />
-              <button
-                className="btn-secondary small"
-                onClick={() => handleSaveNote(null, marketNoteDraft)}
-              >
-                保存当日复盘手记
-              </button>
+              {canWrite && (
+                <button
+                  className="btn-secondary small"
+                  onClick={() => handleSaveNote(null, marketNoteDraft)}
+                >
+                  保存当日复盘手记
+                </button>
+              )}
             </div>
           </section>
 
@@ -576,15 +614,18 @@ export function App() {
                   <textarea
                     rows={2}
                     value={stockNoteDraft}
+                    readOnly={!canWrite}
                     onChange={(e) => setStockNoteDraft(e.target.value)}
-                    placeholder="记录这只票的盘口感受、催化剂或次日竞价观察要点..."
+                    placeholder={canWrite ? "记录这只票的盘口感受、催化剂或次日竞价观察要点..." : "暂无个股手记"}
                   />
-                  <button
-                    className="btn-secondary small"
-                    onClick={() => handleSaveNote(selectedEntry.symbol, stockNoteDraft)}
-                  >
-                    保存个股手记
-                  </button>
+                  {canWrite && (
+                    <button
+                      className="btn-secondary small"
+                      onClick={() => handleSaveNote(selectedEntry.symbol, stockNoteDraft)}
+                    >
+                      保存个股手记
+                    </button>
+                  )}
                 </div>
               </>
             )}

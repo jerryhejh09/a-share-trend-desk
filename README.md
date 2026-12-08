@@ -99,6 +99,30 @@ Open `http://localhost:5173` in your browser.
 
 ---
 
+## Docker Deployment (Aliyun VPS / Remote Access)
+
+A single container builds the frontend and serves both the API and Web UI on port `8010` — **no Nginx or domain name required** (access securely over Tailscale via `http://<tailscale-ip>:8010`):
+
+```bash
+git clone https://github.com/jerryhejh09/a-share-trend-desk.git
+cd a-share-trend-desk
+cp .env.example .env
+# Edit .env with your MARKET_HUB_URL and MARKET_HUB_API_KEY
+docker compose up -d --build
+```
+
+SQLite briefings and trader notes are persisted in `./data/trend_desk.db`.
+
+### Public Showcase Mode + Cloudflare Tunnel (No Open Ports)
+To publish your desk publicly without a login wall while preventing strangers from modifying notes or triggering recomputations:
+1. Set `TREND_DESK_ADMIN_TOKEN=<your-secret>` in `.env` (all `GET` views stay public; write actions require `X-Admin-Token`).
+2. Set `CLOUDFLARE_TUNNEL_TOKEN=<your-tunnel-token>` in `.env` and start with the tunnel profile:
+```bash
+docker compose --profile tunnel up -d --build
+```
+
+---
+
 ## Key API Endpoints
 
 | Endpoint | Method | Description |

@@ -73,3 +73,56 @@ def test_end_to_end_multi_session_api_and_notes() -> None:
     bars_payload = bars_res.json()
     assert bars_payload["symbol"] == sample_symbol
     assert len(bars_payload["bars"]) >= 60
+
+
+def test_spa_static_hosting_serves_index_without_shadowing_api(tmp_path) -> None:
+    (tmp_path / "index.html").write_text("<html><body>Trend Desk SPA</body></html>", encoding="utf-8")
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    (assets / "app.js").write_text("console.log('ok');", encoding="utf-8")
+
+    app = create_app(
+        provider=SyntheticAShareProvider(),
+        store=SqliteJournalStore(":memory:"),
+        static_dir=tmp_path,
+    )
+    client = TestClient(app)
+
+    assert client.get("/").status_code == 200
+    assert "Trend Desk SPA" in client.get("/").text
+    assert client.get("/assets/app.js").status_code == 200
+    assert client.get("/api/health").json() == {"status": "ok"}
+    assert client.get("/api/nonexistent").status_code == 404
+
+
+def test_public_read_only_mode_allows_reads_and_protects_writes() -> None:
+    app = create_app(
+        provider=SyntheticAShareProvider(),
+        store=SqliteJournalStore(":memory:"),
+        admin_token="secret-admin-key",
+    )
+    client = TestClient(app)
+
+    assert client.get("/api/auth/mode").json() == {"read_only_protected": True}
+    assert client.get("/api/sessions").status_code == 200
+    assert client.get("/api/briefings").status_code == 200
+
+    # Write endpoints reject missing or wrong token
+    sessions = client.get("/api/sessions").json()["sessions"]
+    assert client.post(f"/api/sessions/{sessions[0]}/run").status_code == 401
+    assert (
+        client.post(
+            "/api/notes",
+            json={"trade_date": sessions[0], "symbol": None, "content": "spam"},
+            headers={"X-Admin-Token": "wrong"},
+        ).status_code
+        == 401
+    )
+
+    # Valid admin token succeeds
+    ok_run = client.post(
+        f"/api/sessions/{sessions[0]}/run",
+        headers={"X-Admin-Token": "secret-admin-key"},
+    )
+    assert ok_run.status_code == 200
+    assert client.get(f"/api/briefings/{sessions[0]}").status_code == 200

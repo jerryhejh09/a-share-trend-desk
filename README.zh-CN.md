@@ -99,6 +99,30 @@ npm run dev
 
 ---
 
+## Docker 一键部署（阿里云 VPS 远程看盘）
+
+项目内置多阶段 [Dockerfile](./Dockerfile) 与 [docker-compose.yml](./docker-compose.yml)，单容器同时托管前端页面与 FastAPI 接口（监听 `8010` 端口）。**无需域名、无需备案、无需额外配置 Nginx**，通过 Tailscale 直接访问 `http://<你的Tailscale_IP>:8010` 即可在电脑/手机安全查看：
+
+```bash
+git clone https://github.com/jerryhejh09/a-share-trend-desk.git
+cd a-share-trend-desk
+cp .env.example .env
+# 编辑 .env，填入 MARKET_HUB_URL（同机可填 http://host.docker.internal:8765）和 MARKET_HUB_API_KEY
+docker compose up -d --build
+```
+
+盘后复盘库与交易员手记会持久化保存在宿主机 `./data/trend_desk.db`。
+
+### 公开展示模式 + Cloudflare Tunnel（免开公网端口、免登录看盘）
+如果你希望任何人打开链接就能免密看盘，但防止路人篡改手记或恶意触发重算：
+1. 在 `.env` 中设置 `TREND_DESK_ADMIN_TOKEN=<你的管理员口令>`（所有查看接口 100% 公开免密，仅重算与写手记需要口令）；
+2. 在 `.env` 中填入 `CLOUDFLARE_TUNNEL_TOKEN`，启用内建的 `cloudflared` 隧道容器：
+```bash
+docker compose --profile tunnel up -d --build
+```
+
+---
+
 ## 主要 API 接口
 
 | 接口路径 | 方法 | 说明 |

@@ -19,6 +19,8 @@ frontend/dist/
 # Environment & secrets
 .env
 .env.*
+!.env.example
+data/
 
 # OS & editor
 .DS_Store

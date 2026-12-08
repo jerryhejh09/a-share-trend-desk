@@ -1,0 +1,29 @@
+services:
+  trend-desk:
+    build: .
+    container_name: a-share-trend-desk
+    restart: unless-stopped
+    ports:
+      - "${TREND_DESK_PORT:-8010}:8010"
+    env_file:
+      - .env
+    environment:
+      - TREND_DESK_DB_PATH=/app/data/trend_desk.db
+      - TREND_DESK_STATIC_DIR=/app/static
+    volumes:
+      - ./data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # Optional Cloudflare Tunnel for zero-port public HTTPS access:
+  # Run with: docker compose --profile tunnel up -d --build
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: a-share-trend-desk-tunnel
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - trend-desk

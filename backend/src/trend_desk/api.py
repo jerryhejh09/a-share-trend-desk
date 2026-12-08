@@ -4,9 +4,12 @@ from contextlib import asynccontextmanager
 import logging
 import os
 from pathlib import Path
+import secrets
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 logger = logging.getLogger("trend_desk.api")
@@ -30,6 +33,8 @@ def create_app(
     provider: MarketDataProvider | None = None,
     store: SqliteJournalStore | None = None,
     config: StrategyConfig | None = None,
+    static_dir: str | Path | None = None,
+    admin_token: str | None = None,
 ) -> FastAPI:
     if provider is None:
         if os.getenv("MARKET_HUB_URL") or os.getenv("VPS_DATA_BASE_URL"):
@@ -42,6 +47,22 @@ def create_app(
         store = SqliteJournalStore(os.getenv("TREND_DESK_DB_PATH", str(default_db)))
 
     cfg = config or StrategyConfig()
+    resolved_admin_token = (
+        admin_token
+        if admin_token is not None
+        else os.getenv("TREND_DESK_ADMIN_TOKEN", "")
+    ).strip()
+
+    def require_admin(x_admin_token: str | None = Header(default=None)) -> None:
+        if not resolved_admin_token:
+            return
+        if not x_admin_token or not secrets.compare_digest(
+            x_admin_token, resolved_admin_token
+        ):
+            raise HTTPException(
+                status_code=401,
+                detail="Read-only public mode: valid X-Admin-Token required for write actions",
+            )
 
     def _query_data_status() -> dict:
         if hasattr(provider, "get_data_status"):
@@ -82,11 +103,15 @@ def create_app(
     def health() -> dict:
         return {"status": "ok"}
 
+    @app.get("/api/auth/mode")
+    def auth_mode() -> dict:
+        return {"read_only_protected": bool(resolved_admin_token)}
+
     @app.get("/api/data-status")
     def data_status() -> dict:
         return _query_data_status()
 
-    @app.post("/api/data-status/refresh")
+    @app.post("/api/data-status/refresh", dependencies=[Depends(require_admin)])
     def refresh_data_status() -> dict:
         if hasattr(provider, "clear_cache"):
             provider.clear_cache()
@@ -105,7 +130,7 @@ def create_app(
         store.save_briefing(briefing)
         return briefing
 
-    @app.post("/api/sessions/{trade_date}/run")
+    @app.post("/api/sessions/{trade_date}/run", dependencies=[Depends(require_admin)])
     def run_session(trade_date: str) -> dict:
         try:
             briefing = _run_and_persist(trade_date)
@@ -113,7 +138,7 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return briefing.model_dump()
 
-    @app.post("/api/sessions/run-all")
+    @app.post("/api/sessions/run-all", dependencies=[Depends(require_admin)])
     def run_all_sessions() -> dict:
         results = []
         for trade_date in provider.list_trading_dates():
@@ -179,7 +204,7 @@ def create_app(
             "bars": enriched,
         }
 
-    @app.post("/api/notes")
+    @app.post("/api/notes", dependencies=[Depends(require_admin)])
     def upsert_note(req: NoteUpsertRequest) -> dict:
         note = store.upsert_note(req.trade_date, req.symbol, req.content)
         return note.model_dump()
@@ -187,6 +212,36 @@ def create_app(
     @app.get("/api/notes/{trade_date}")
     def list_notes(trade_date: str) -> dict:
         return {"notes": [n.model_dump() for n in store.list_notes(trade_date)]}
+
+    resolved_static: Path | None = None
+    if static_dir is not None:
+        resolved_static = Path(static_dir)
+    elif os.getenv("TREND_DESK_STATIC_DIR"):
+        resolved_static = Path(os.environ["TREND_DESK_STATIC_DIR"])
+    else:
+        default_dist = Path(__file__).resolve().parents[3] / "frontend" / "dist"
+        if default_dist.is_dir():
+            resolved_static = default_dist
+
+    if resolved_static and (resolved_static / "index.html").is_file():
+        assets_dir = resolved_static / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+        index_file = resolved_static / "index.html"
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def serve_spa(full_path: str):
+            if full_path.startswith("api/"):
+                raise HTTPException(status_code=404, detail="Not Found")
+            candidate = (resolved_static / full_path).resolve()
+            if (
+                full_path
+                and candidate.is_file()
+                and resolved_static.resolve() in candidate.parents
+            ):
+                return FileResponse(str(candidate))
+            return FileResponse(str(index_file))
 
     return app
 

@@ -6,8 +6,27 @@ import type {
   TraderNote,
 } from "./types";
 
+const ADMIN_TOKEN_KEY = "trend_desk_admin_token";
+
+export function getStoredAdminToken(): string {
+  return window.localStorage.getItem(ADMIN_TOKEN_KEY) ?? "";
+}
+
+export function setStoredAdminToken(token: string): void {
+  if (token.trim()) {
+    window.localStorage.setItem(ADMIN_TOKEN_KEY, token.trim());
+  } else {
+    window.localStorage.removeItem(ADMIN_TOKEN_KEY);
+  }
+}
+
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const token = getStoredAdminToken();
+  const headers = new Headers(init?.headers);
+  if (token) {
+    headers.set("X-Admin-Token", token);
+  }
+  const res = await fetch(url, { ...init, headers });
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`HTTP ${res.status}: ${text}`);
@@ -16,6 +35,7 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getAuthMode: () => req<{ read_only_protected: boolean }>("/api/auth/mode"),
   getDataStatus: () => req<DataStatus>("/api/data-status"),
   refreshDataStatus: () =>
     req<{ status: DataStatus; sessions: string[] }>("/api/data-status/refresh", {
