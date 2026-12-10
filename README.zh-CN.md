@@ -101,6 +101,8 @@ npm run dev
 
 ## Docker 一键部署（阿里云 VPS 远程看盘）
 
+> 完整生产部署与运维手册（含 **Ubuntu 原生 `systemd` 部署**、**Cloudflare Tunnel 零端口公网 HTTPS**、**公开免密只读模式**与**每日盘后定时跑批**），请参阅 [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)。
+
 项目内置多阶段 [Dockerfile](./Dockerfile) 与 [docker-compose.yml](./docker-compose.yml)，单容器同时托管前端页面与 FastAPI 接口（监听 `8010` 端口）。**无需域名、无需备案、无需额外配置 Nginx**，通过 Tailscale 直接访问 `http://<你的Tailscale_IP>:8010` 即可在电脑/手机安全查看：
 
 ```bash

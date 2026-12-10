@@ -101,6 +101,8 @@ Open `http://localhost:5173` in your browser.
 
 ## Docker Deployment (Aliyun VPS / Remote Access)
 
+> For full production deployment steps (including **Ubuntu native `systemd`**, **Cloudflare Tunnel zero-port HTTPS**, **public read-only mode**, and **daily post-market cron**), see [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md).
+
 A single container builds the frontend and serves both the API and Web UI on port `8010` — **no Nginx or domain name required** (access securely over Tailscale via `http://<tailscale-ip>:8010`):
 
 ```bash
